@@ -1,8 +1,10 @@
+import React from "react";
 import { Vec3 } from "@/src/utils/vector";
 import { Phase } from "./Walkthrough";
 import { commentary, DimStyle, IWalkthroughArgs, moveCameraTo, setInitialCamera } from "./WalkthroughTools";
 import { lerp, lerpSmoothstep } from "@/src/utils/math";
 import { processUpTo, startProcessBefore } from "./Walkthrough00_Intro";
+import { aiCallout } from "../components/AiNote";
 
 export function walkthrough06_Projection(args: IWalkthroughArgs) {
     let { walkthrough: wt, state, layout, tools: { breakAfter, afterTime, c_blockRef, c_dimRef, cleanup } } = args;
@@ -19,11 +21,9 @@ export function walkthrough06_Projection(args: IWalkthroughArgs) {
 
     commentary(wt, null, 0)`
 
-After the self-attention process, we have outputs from each of the heads. These outputs are the
-appropriately mixed V vectors, influenced by the Q and K vectors.
+跑完自注意力机制后，每个注意力头（Head）都各自交出了一份输出——它们是根据 Q 和 K 的匹配度加权融合后的 V 向量。
 
-To combine the ${c_blockRef('output vectors', outBlocks)} from each head, we simply stack them on top of each other. So, for time
-${c_dimRef('t = 4', DimStyle.T)}, we go from 3 vectors of length ${c_dimRef('A = 16', DimStyle.A)} to 1 vector of length ${c_dimRef('C = 48', DimStyle.C)}.`;
+为了合并来自各个头的 ${c_blockRef('输出向量 Output Vectors', outBlocks)}，第一步非常直观：把它们**直接上下拼接（Concat / Stack）**在一起！比如对于时间步 ${c_dimRef('t = 4', DimStyle.T)}，我们把 3 个长度为 ${c_dimRef('A = 16', DimStyle.A)} 的短向量首尾相接，拼回 1 个长度为 ${c_dimRef('C = 48', DimStyle.C)} 的完整向量。`;
 
     breakAfter();
 
@@ -35,11 +35,13 @@ ${c_dimRef('t = 4', DimStyle.T)}, we go from 3 vectors of length ${c_dimRef('A =
 
     commentary(wt)`
 
-It's worth noting that in GPT, the length of the vectors within a head (${c_dimRef('A = 16', DimStyle.A)}) is equal to ${c_dimRef('C', DimStyle.C)} / num_heads.
-This ensures that when we stack them back together, we get the original length, ${c_dimRef('C', DimStyle.C)}.
+值得一提的是，在 GPT 架构设计中，单个注意力头内部的向量长度（${c_dimRef('A = 16', DimStyle.A)}）恰好等于总通道数 ${c_dimRef('C', DimStyle.C)} 除以头数（num_heads = 3）。这样一来，当所有头拼回来时，总长度刚好无缝恢复成原本的 ${c_dimRef('C', DimStyle.C)}。
 
-From here, we perform the projection to get the output of the layer. This is a simple matrix-vector
-multiplication on a per-column basis, with a bias added.`;
+接下来，我们要对拼好的向量执行 **Projection（输出投影）**，算出自注意力层的最终输出：这依然是对每一列独立做一次「矩阵-向量乘法 + 加偏置」。
+${aiCallout('Projection（投影矩阵 Wₒ）：多头专家汇报后的「跨部门综合整理」', <>
+    <p>刚才 3 个注意力头是各查各的、彼此完全不见面：1 号头记下了语法线索，2 号头记下了字母数量，3 号头记下了位置关系。直接把三份报告上下装订（Concat）在一起，内容还是彼此孤立的。</p>
+    <p><strong>Projection 矩阵</strong>就像会议主持人，把三份报告打通揉碎、重新提炼综合，让不同头发现的线索产生化学反应，整理成一份统一规格的 48 维「会议纪要」！</p>
+</>, 'analogy')}`;
 
     breakAfter();
 
@@ -49,9 +51,7 @@ multiplication on a per-column basis, with a bias added.`;
 
     commentary(wt)`
 
-Now we have the output of the self-attention layer. Instead of passing this output directly to the
-next phase, we add it element-wise to the input embedding. This process, denoted by the green
-vertical arrow, is called the _residual connection_ or _residual pathway_.
+现在拿到了自注意力层的输出，但我们**并不是**直接拿它覆盖掉旧数据往下传，而是把它与进入本层之前的原始输入嵌入**逐元素相加**！右侧 3D 视图中那条笔直向下的绿色箭头，就是深度学习里赫赫有名的 _Residual Connection（残差连接）_ 或 _Residual Pathway（残差通路）_。
 `;
 
     breakAfter();
@@ -65,12 +65,16 @@ vertical arrow, is called the _residual connection_ or _residual pathway_.
 
     commentary(wt)`
 
-Like layer normalization, the residual pathway is important for enabling effective learning in deep
-neural networks.
+就像 LayerNorm 一样，残差通路是让极深神经网络能够被成功训练出来的核心基石。
 
-Now with the result of self-attention in hand, we can pass it onto the next section of the transformer:
-the feed-forward network.
-`;
+带着融合完上下文信息的残差结果，我们马上进入 Transformer 块的下半场：**Feed-Forward Network（前馈网络 / MLP）**！
+${aiCallout('把 Residual Stream（残差流）想象成一条「信息高速公路」', <>
+    <p>把从顶部贯穿到底部的绿色主干道想象成一条<strong>高速信息主干（Residual Stream）</strong>，公式简单到只有 <code>x_new = x_old + Δx</code>：</p>
+    <ul>
+        <li>每个 Self-Attention 或 MLP 模块只是路边的<strong>「匝道加工厂」</strong>：从主路复制一份数据进去加工，算出一份<strong>「增量补丁 Δx」</strong>，再加回主路，而绝不把原始词义抹掉！</li>
+        <li><strong>为什么没有它就训不出 GPT-3 / GPT-4？</strong>试想一份情报要经过 96 层手抄，如果每层都重写一遍，信息早就面目全非、训练时的误差梯度也根本传不回第一层。有了残差加法高速公路，原始特征和反向传播梯度都能「一路绿灯」直通首尾！</li>
+    </ul>
+</>, 'insight')}`;
 
     breakAfter();
 

@@ -8,6 +8,7 @@ import { Dim, Vec3, Vec4 } from "@/src/utils/vector";
 import { Phase } from "./Walkthrough";
 import { commentary, DimStyle, IWalkthroughArgs, moveCameraTo, setInitialCamera } from "./WalkthroughTools";
 import { processUpTo, startProcessBefore } from "./Walkthrough00_Intro";
+import { aiCallout } from "../components/AiNote";
 
 export function walkthrough02_Embedding(args: IWalkthroughArgs) {
     let { walkthrough: wt, state, tools: { c_str, c_blockRef, c_dimRef, afterTime, cleanup, breakAfter }, layout } = args;
@@ -21,11 +22,10 @@ export function walkthrough02_Embedding(args: IWalkthroughArgs) {
     wt.dimHighlightBlocks = [layout.idxObj, layout.tokEmbedObj, layout.posEmbedObj, layout.residual0];
 
     commentary(wt)`
-We saw previously how the tokens are mapped to a sequence of integers using a simple lookup table.
-These integers, the ${c_blockRef('_token indices_', state.layout.idxObj, DimStyle.TokenIdx)}, are the first and only time we see integers in the model.
-From here on out, we're using floats (decimal numbers).
+前面我们看到，输入的字母（Token）通过简单的查表被映射成了一串整数。
+这些整数——即 ${c_blockRef('_Token Indices（词元编号）_', state.layout.idxObj, DimStyle.TokenIdx)}——是整个模型中**第一次也是唯一一次**出现整数的地方。从这一步往后，模型里流动的全部都是浮点数（小数）。
 
-Let's take a look at how the 4th token (index 3) is used to generate the 4th column vector of our ${c_blockRef('_input embedding_', state.layout.residual0)}.`;
+现在我们挑第 4 个词元（索引 index = 3，因为从 0 开始数）来追踪，看看它是如何生成 ${c_blockRef('_Input Embedding（输入嵌入）_', state.layout.residual0)} 中的第 4 列向量的。`;
     breakAfter();
 
     let t_moveCamera = afterTime(null, 1.0);
@@ -34,11 +34,13 @@ Let's take a look at how the 4th token (index 3) is used to generate the 4th col
     breakAfter();
 
     commentary(wt)`
-We use the token index (in this case ${c_str('B', DimStyle.Token)} = ${c_dimRef('1', DimStyle.TokenIdx)}) to select the 2nd column of the ${c_blockRef('_token embedding matrix_', state.layout.tokEmbedObj)} on the left.
-Note we're using 0-based indexing here, so the first column is at index 0.
+我们拿着这个词元的编号（这里是字母 ${c_str('B', DimStyle.Token)} = ${c_dimRef('1', DimStyle.TokenIdx)}），去左侧的 ${c_blockRef('_Token Embedding Matrix（词嵌入矩阵）_', state.layout.tokEmbedObj)} 里查出第 2 列（按 0 起始索引，第 1 列索引为 0，第 2 列索引为 1）。
 
-This produces a column vector of size ${c_dimRef('_C_ = 48', DimStyle.C)}, which we describe as the token embedding.
-    `;
+这样就抽出了一条长度为 ${c_dimRef('_C_ = 48', DimStyle.C)} 的列向量，我们称它为 **Token Embedding（词嵌入向量）**。
+${aiCallout('把 Token Embedding 想象成「学号 → 48 维雷达属性卡」', <>
+    <p>为什么不能直接把学号 <code>0、1、2</code> 拿去做算术？因为学号没有语义——<code>2</code> 号球员并不比 <code>1</code> 号高两倍，「猫」的编号也不该是「狗」和「桌子」的平均值。</p>
+    <p><strong>Embedding（嵌入）</strong>相当于给每个词办理一张 <strong>48 维雷达属性卡</strong>：每个维度都代表某种隐含特征（比如「是不是动物」「偏正面还是负面」「常出现在句首还是句尾」）。语义越接近的词，它们的属性卡在 48 维空间里就靠得越近！</p>
+</>, 'analogy')}`;
     breakAfter();
 
     let t1_fadeEmbedAnim = afterTime(null, 0.3);
@@ -47,10 +49,13 @@ This produces a column vector of size ${c_dimRef('_C_ = 48', DimStyle.C)}, which
     breakAfter();
 
     commentary(wt)`
-And since we're looking at our token ${c_str('B', DimStyle.Token)} in the 4th _position_ (t = ${c_dimRef('3', DimStyle.T)}), we'll take the 4th column of the ${c_blockRef('_position embedding matrix_', state.layout.posEmbedObj)}.
+因为当前观察的字母 ${c_str('B', DimStyle.Token)} 处于句子的第 4 个_位置_（t = ${c_dimRef('3', DimStyle.T)}），所以我们还要去右侧的 ${c_blockRef('_Position Embedding Matrix（位置嵌入矩阵）_', state.layout.posEmbedObj)} 里取出第 4 列。
 
-This also produces a column vector of size ${c_dimRef('_C_ = 48', DimStyle.C)}, which we describe as the position embedding.
-    `;
+这同样给出一条长度为 ${c_dimRef('_C_ = 48', DimStyle.C)} 的列向量，称为 **Position Embedding（位置嵌入向量）**。
+${aiCallout('Position Embedding：给属性卡贴一张「座位号贴纸」', <>
+    <p>人类读句子是一个字一个字按顺序读的，但 Transformer 为了在 GPU 上极致并行，是一口气把所有词<strong>同时</strong>扫进来的。如果不告诉它谁在前、谁在后，模型眼中<strong>「狗咬人」和「人咬狗」就会长得一模一样！</strong></p>
+    <p>所以必须给每个词的属性卡贴上一张<strong>「座位号贴纸」</strong>（第 0 座、第 1 座、第 2 座……），让模型同时记住「你是谁」以及「你坐在哪儿」。</p>
+</>, 'analogy')}`;
     breakAfter();
 
     let t4_highlightPosEmbed = afterTime(null, 0.8);
@@ -58,9 +63,9 @@ This also produces a column vector of size ${c_dimRef('_C_ = 48', DimStyle.C)}, 
     breakAfter();
 
     commentary(wt)`
-Note that both of these position and token embeddings are learned during training (indicated by their blue color).
+注意看这两张矩阵的颜色：它们都是**蓝色**的，意味着无论是词嵌入还是位置嵌入，都不是人工硬编码的，而是模型在训练过程中自己学出来的权重参数。
 
-Now that we have these two column vectors, we simply add them together to produce another column vector of size ${c_dimRef('_C_ = 48', DimStyle.C)}.
+拿到这两条长度同为 ${c_dimRef('_C_ = 48', DimStyle.C)} 的列向量后，操作极其简单——**逐元素直接相加**，融合成一条全新的 48 维列向量！
 `;
 
     breakAfter();
@@ -76,7 +81,7 @@ Now that we have these two column vectors, we simply add them together to produc
     breakAfter();
 
     commentary(wt)`
-We now run this same process for all of the tokens in the input sequence, creating a set of vectors which incorporate both the token values and their positions.
+现在我们对输入序列里的所有 Token 重复这套查表与相加流程，就能一次性得到同时编码了「词义信息」与「位置信息」的完整向量矩阵。
 
 `;
 
@@ -87,16 +92,17 @@ We now run this same process for all of the tokens in the input sequence, creati
     breakAfter();
 
     commentary(wt)`
-Feel free to hover over individual cells on the ${c_blockRef('_input embedding_', state.layout.residual0)} matrix to see the computations and their sources.
+现在你可以把鼠标悬停在右侧 ${c_blockRef('_Input Embedding（输入嵌入）_', state.layout.residual0)} 的任意一个小格子上，实时查看它的数值来源与加法公式！
 
-We see that running this process for all the tokens in the input sequence produces a matrix of size ${c_dimRef('_T_', DimStyle.T)} x ${c_dimRef('_C_', DimStyle.C)}.
-The ${c_dimRef('_T_', DimStyle.T)} stands for ${c_dimRef('_time_', DimStyle.T)}, i.e., you can think of tokens later in the sequence as later in time.
-The ${c_dimRef('_C_', DimStyle.C)} stands for ${c_dimRef('_channel_', DimStyle.C)}, but is also referred to as "feature" or "dimension" or "embedding size". This length, ${c_dimRef('_C_', DimStyle.C)},
-is one of the several "hyperparameters" of the model, and is chosen by the designer to in a tradeoff between model size and performance.
+所有输入 Token 处理完毕后，我们就得到了一个尺寸为 ${c_dimRef('_T_', DimStyle.T)} × ${c_dimRef('_C_', DimStyle.C)} 的矩阵：
+• ${c_dimRef('_T_', DimStyle.T)} 代表 ${c_dimRef('_Time（时间步 / 序列位置）_', DimStyle.T)}，你可以把排在后面的词想象成「时间上更晚出现」。
+• ${c_dimRef('_C_', DimStyle.C)} 代表 ${c_dimRef('_Channel（通道数）_', DimStyle.C)}，也常叫作 Feature（特征维）、Hidden Size（隐藏层维度）或 Embedding Size（嵌入维度）。${c_dimRef('_C_', DimStyle.C)} 是模型的重要超参数（Hyperparameter）之一，由设计者在「模型体积/算力成本」与「表达能力」之间权衡选定。
 
-This matrix, which we'll refer to as the ${c_blockRef('_input embedding_', state.layout.residual0)} is now ready to be passed down through the model.
-This collection of ${c_dimRef('T', DimStyle.T)} columns each of length ${c_dimRef('C', DimStyle.C)} will become a familiar sight throughout this guide.
-`;
+这个被称为 ${c_blockRef('_Input Embedding（输入嵌入）_', state.layout.residual0)} 的矩阵已经整装待发，即将进入下方的神经网络主干。请牢记这个由 ${c_dimRef('T', DimStyle.T)} 列、每列长 ${c_dimRef('C', DimStyle.C)} 构成的绿色矩阵形状——它将在接下来的整份指南里反复出现！
+${aiCallout('GPT-2 绝对位置编码 → 现代 LLM 的 RoPE（旋转位置编码）', <>
+    <p>nano-gpt 与 GPT-2 采用的是在输入层直接加「绝对座位号」的做法，缺点是一旦遇到比训练长度更长的文章（超过最大座位号）就会抓瞎。</p>
+    <p>现代主流大模型（如 <strong>Llama、Qwen、DeepSeek、Gemma</strong>）普遍升级为 <strong>RoPE（Rotary Position Embedding，旋转位置编码）</strong>：它不再把位置硬加在输入上，而是在每一层自注意力计算时，把 Q/K 向量按位置旋转一个角度——就像两根表针的夹角只取决于「相对时间差」，从而轻松支撑 128K 甚至百万字超长上下文！</p>
+</>, 'modern')}`;
 
     cleanup(t9_cleanupInstant, [t3_moveTokenEmbed, t5_movePosEmbed, t6_plusSymAnim, t7_addAnim, t8_placeAnim]);
     cleanup(t10_fadeAnim, [t0_splitEmbedAnim, t1_fadeEmbedAnim, t2_highlightTokenEmbed, t4_highlightPosEmbed]);

@@ -11,6 +11,7 @@ import { faArrowDown, faChevronLeft, faChevronRight, faPause, faPlay } from '@fo
 import clsx from 'clsx';
 import { TocDiagram } from './components/TocDiagram';
 import { BlockText, DimensionText } from './components/CommentaryHelpers';
+import { AiNotesVisibilityContext } from './components/AiNote';
 import { useRequestAnimationFrame } from '../utils/hooks';
 
 export function jumpToPhase(wt: IWalkthrough, phaseId: Phase) {
@@ -256,14 +257,28 @@ export const Commentary: React.FC = () => {
         }
     }, [rangeInfo.start, rangeInfo.end, currPos, parasEl, upToDate, guideLayout.height, guideLayout.parentHeight, wt.phase, wt.time]);
 
+    let [showAiNotes, setShowAiNotes] = useState(true);
+    let continueLabel = wt.time >= wt.phaseLength ? '进入下一章' : wt.running ? '暂停演示' : '继续演示 (Space)';
+
     return <>
         <div className={s.chapterControls}>
-            <button className={clsx(s.btn, s.prevNextBtn)} onClick={() => handlePhaseDeltaClick(-1)}>
+            <button title="上一章" className={clsx(s.btn, s.prevNextBtn)} onClick={() => handlePhaseDeltaClick(-1)}>
                 <FontAwesomeIcon icon={faChevronLeft} />
             </button>
-            <div className={s.chapterTitle}>Chapter: {phase.title}</div>
-            <button className={clsx(s.btn, s.prevNextBtn)} onClick={() => handlePhaseDeltaClick(1)}>
+            <div className={s.chapterTitle}>{phase.title}</div>
+            <button title="下一章" className={clsx(s.btn, s.prevNextBtn)} onClick={() => handlePhaseDeltaClick(1)}>
                 <FontAwesomeIcon icon={faChevronRight} />
+            </button>
+        </div>
+        <div className={s.aiToggleBar}>
+            <span>中文精讲 · 含比喻与核心直觉</span>
+            <button
+                type="button"
+                className={clsx(s.aiToggleBtn, !showAiNotes && s.aiToggleBtnOff)}
+                onClick={() => setShowAiNotes(v => !v)}
+                title="一键显示或隐藏彩色 AI 深度讲解卡片"
+            >
+                <span>✦ AI 讲解：{showAiNotes ? '已开启' : '已隐藏'}</span>
             </button>
         </div>
         <div className={s.walkthroughViewport}>
@@ -272,22 +287,24 @@ export const Commentary: React.FC = () => {
                     <TocDiagram activePhase={phase.id} />
                 </div>
                 <div className={s.divider} />
-                <div className={s.walkthroughParas} ref={setParasEl}>
-                    {walkthroughToParagraphs(wt, nodes)}
-                    <SectionHighlight key={nextBreak} top={rangeInfo.start} height={rangeInfo.end - rangeInfo.start} width={rangeInfo.width} />
-                    {!wt.running && <>
-                        <div className={s.dividerLine} style={{ top: currPos }} />
-                        <SpaceToContinueHint top={currPos} onClick={handleContinueClick} />
-                    </>}
-                </div>
+                <AiNotesVisibilityContext.Provider value={showAiNotes}>
+                    <div className={s.walkthroughParas} ref={setParasEl}>
+                        {walkthroughToParagraphs(wt, nodes)}
+                        <SectionHighlight key={nextBreak} top={rangeInfo.start} height={rangeInfo.end - rangeInfo.start} width={rangeInfo.width} />
+                        {!wt.running && <>
+                            <div className={s.dividerLine} style={{ top: currPos }} />
+                            <SpaceToContinueHint top={currPos} onClick={handleContinueClick} />
+                        </>}
+                    </div>
+                </AiNotesVisibilityContext.Provider>
             </div>
         </div>
         <div className={s.controls}>
-            <button className={clsx(s.btn, "flex-[2] bg-blue-300 border border-blue-600 hover:bg-blue-400")} onClick={handleContinueClick}>
-                <div>Continue</div>
+            <button className={clsx(s.btn, "flex-[2] bg-blue-300 border border-blue-600 hover:bg-blue-400 font-medium")} onClick={handleContinueClick}>
+                <div>{continueLabel}</div>
             </button>
             <button className={clsx(s.btn, "ml-4 min-w-[100px] bg-white border border-blue-600 hover:bg-blue-200")} onClick={handleAdvanceClick}>
-                <div>Skip</div>
+                <div>快进本节</div>
             </button>
         </div>
     </>;
@@ -339,6 +356,10 @@ export function walkthroughToParagraphs(wt: IWalkthrough, nodes: INode[]) {
                 }
                 if (val.insertInline) {
                     paraItems.push(<React.Fragment key={paraKeyId++}>{val.insertInline}</React.Fragment>);
+                }
+                if (val.insertBlock) {
+                    pushParagraph();
+                    res.push(<React.Fragment key={'b' + i}>{val.insertBlock}</React.Fragment>);
                 }
                 if (val.insert) {
                     pushParagraph();
@@ -419,6 +440,22 @@ export function walkthroughToParagraphs(wt: IWalkthrough, nodes: INode[]) {
 }
 
 function markupSimple(inputStr: string): React.ReactNode {
+    // Support **bold** cleanly without interfering with single '*' math operators (e.g. "4 * C")
+    if (inputStr.includes('**')) {
+        let parts = inputStr.split('**');
+        if (parts.length >= 3) {
+            return parts.map((part, idx) => {
+                if (idx % 2 === 1 && idx < parts.length - 1) {
+                    return <strong key={'b' + idx}>{markupItalicOnly(part)}</strong>;
+                }
+                return <React.Fragment key={'t' + idx}>{markupItalicOnly(part)}</React.Fragment>;
+            });
+        }
+    }
+    return markupItalicOnly(inputStr);
+}
+
+function markupItalicOnly(inputStr: string): React.ReactNode {
     let italicLocs: number[] = [];
     let boldLocs: number[] = [];
 
@@ -427,8 +464,6 @@ function markupSimple(inputStr: string): React.ReactNode {
     for (let c of inputStr) {
         if (c === '_' && ((italicLocs.length % 2) === 1 || !prevC.match(/[a-zA-Z0-9]/))) {
             italicLocs.push(idx);
-        // } else if (c === '*' && prevC !== '*') {
-        //     boldLocs.push(idx);
         }
         prevC = c;
         idx++;
@@ -452,9 +487,6 @@ function markupSimple(inputStr: string): React.ReactNode {
     }
 
     function insertIntoTree(treeNode: INode, node: INode) {
-        // we know node is fully contained within treeNode. But what about treeNode's children?
-
-        // the children are distinct but form a partial cover of the treeNode
         let prevEnd = treeNode.start;
         let currStart = node.start;
         let directNewChildren: INode[] = [];
@@ -523,8 +555,8 @@ const SpaceToContinueHint: React.FC<{
 }> = ({ top, onClick }) => {
 
     return <div className={"absolute flex justify-center pointer-events-none top-0 left-0 right-0"} style={{ top, transform: `translateY(20px)` }}>
-        <div className={"flex-shrink py-2 px-4 bg-blue-200 shadow-md rounded-3xl pointer-events-auto text-black cursor-pointer"} onClick={onClick}>
-             Press <span className={s.key}>Space</span> to continue
+        <div className={"flex-shrink py-2 px-4 bg-blue-200 shadow-md rounded-3xl pointer-events-auto text-black cursor-pointer text-sm font-medium"} onClick={onClick}>
+             按 <span className={s.key}>空格键 (Space)</span> 或点击此处继续
         </div>
     </div>;
 }

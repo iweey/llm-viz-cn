@@ -9,6 +9,7 @@ import { processUpTo, startProcessBefore } from "./Walkthrough00_Intro";
 import { drawDataFlow } from "../components/DataFlow";
 import { drawDependences } from "../Interaction";
 import { makeArray, makeArrayRange } from "@/src/utils/data";
+import { aiCallout } from "../components/AiNote";
 
 export function walkthrough07_Mlp(args: IWalkthroughArgs) {
     let { walkthrough: wt, state, layout, tools: { afterTime, c_blockRef, c_dimRef, breakAfter, cleanup } } = args;
@@ -24,20 +25,27 @@ export function walkthrough07_Mlp(args: IWalkthroughArgs) {
 
     commentary(wt)`
 
-The next half of the transformer block, after the self-attention, is the MLP (multi-layer
-perceptron). A bit of a mouthful, but here it's a simple neural network with two layers.
+Transformer 块的下半场——紧跟在自注意力之后——是 **MLP（Multi-Layer Perceptron，多层感知机，又称 FFN 前馈神经网络）**。名字听着拗口，其实就是一座经典的两层全连接神经网络。
 
-Like with self-attention, we perform a ${c_blockRef('layer normalization', block.ln2.lnResid)} before the vectors enter the MLP.
+与进入自注意力之前一样，向量在进入 MLP 之前也要先做一次 ${c_blockRef('层归一化 Layer Normalization', block.ln2.lnResid)}。
 
-In the MLP, we put each of our ${c_dimRef('C = 48', DimStyle.C)} length column vectors (independently) through:
+在 MLP 内部，每一条长度为 ${c_dimRef('C = 48', DimStyle.C)} 的列向量都会**各自独立地**（Token 之间不再对话）依次经过三步加工：
 
-1. A ${c_blockRef('linear transformation', block.mlpFcWeight)} with a ${c_blockRef('bias', block.mlpFcBias)} added, to a vector of length ${c_dimRef('4 * C', DimStyle.C4)}.
+1. 第一次 ${c_blockRef('线性升维变换', block.mlpFcWeight)} + ${c_blockRef('偏置 Bias', block.mlpFcBias)}：把向量拉宽 4 倍，变成长度 ${c_dimRef('4 * C', DimStyle.C4)}（192 维）。
 
-2. A GELU activation function (element-wise)
+2. 逐元素通过 **GELU** 非线性激活函数（Activation Function）。
 
-3. A ${c_blockRef('linear transformation', block.mlpProjWeight)} with a ${c_blockRef('bias', block.mlpProjBias)} added, back to a vector of length ${c_dimRef('C', DimStyle.C)}
+3. 第二次 ${c_blockRef('线性降维投影', block.mlpProjWeight)} + ${c_blockRef('偏置 Bias', block.mlpProjBias)}：把向量重新压缩回原始长度 ${c_dimRef('C', DimStyle.C)}（48 维）。
+${aiCallout('黄金分工：Attention 是「开会交流」，MLP 是「回工位独立思考 + 记忆知识库」', <>
+    <p>把一个 Transformer 层想象成团队协作：</p>
+    <ul>
+        <li><strong>Self-Attention（上半场）</strong>：大家围坐开会，横向交换上下文信息；</li>
+        <li><strong>MLP（下半场）</strong>：散会后各自回到工位，纵向消化刚刚收集来的情报，结合自己脑子里的长期知识做深度推理！</li>
+    </ul>
+    <p><strong>为什么要先「扩宽 4 倍（48 → 192）」再「缩回 48」？</strong>就像整理一团缠绕的毛线球，在狭小的 48 维小桌子上根本施展不开；先摊开到 <strong>4 倍宽的大工作台（192 维）</strong>，把复杂的特征组合拆解清楚，再把提炼出的结论打包带回 48 维！事实上，大模型占三分之二的参数都住在 MLP 里——大量世界事实知识（比如「法国首都是巴黎」）就存储在这里。</p>
+</>, 'analogy')}
 
-Let's track one of those vectors:
+让我们挑出其中一列向量，全程追踪它的变身过程：
 `;
     breakAfter();
 
@@ -46,8 +54,7 @@ Let's track one of those vectors:
     breakAfter();
 
 commentary(wt)`
-We first run through the matrix-vector multiplication with bias added, expanding the vector to length ${c_dimRef('4 * C', DimStyle.C4)}. (Note that the output matrix is transposed here.
-This is purely for vizualization purposes.)
+第一步，执行矩阵-向量乘法并加上偏置，把 48 维向量膨胀到 4 倍宽的 ${c_dimRef('4 * C', DimStyle.C4)}（192 维）。（注：为了 3D 空间排布更紧凑美观，这里的输出矩阵特意做了转置摆放，纯属可视化排版需要。）
 `;
     breakAfter();
 
@@ -56,11 +63,13 @@ This is purely for vizualization purposes.)
     breakAfter();
 
 commentary(wt)`
-Next, we apply the GELU activation function to each element of the vector. This is a key part of any neural network, where we introduce some non-linearity into the model. The specific function used, GELU,
-looks a lot like a ReLU function (computed as ${<code>max(0, x)</code>}), but it has a smooth curve rather than a sharp corner.
+第二步，对这 192 个数值逐一施加 **GELU（Gaussian Error Linear Unit）** 激活函数。这是任何神经网络的灵魂所在——它负责给模型注入**非线性（Non-linearity）**。GELU 的曲线长得很像经典的 ReLU（即 ${<code>max(0, x)</code>}，负数直接归零、正数原样通过），但在 0 附近用了一条丝滑的过渡曲线代替了生硬的折角：
 
 ${<ReluGraph />}
-
+${aiCallout('为什么没有非线性激活函数，100 层大模型就会瞬间「退化成 1 层」？', <>
+    <p>根据线性代数，无论你连续叠多少层纯矩阵乘法（<code>W₃ · W₂ · W₁ · x</code>），都可以合并成<strong>单独一个大矩阵</strong> <code>W_all · x</code>！没有非线性，再深的网络也只能画直线，学不会任何复杂推理。</p>
+    <p><strong>GELU 就像智能「调光开关」</strong>：强正信号全速放行，大负信号关断静音，而在 0 附近的微弱负值则像柔和的调光器一样平滑过渡，避免了 ReLU 在负数区彻底「神经元死亡」的问题。</p>
+</>, 'insight')}
 `;
     breakAfter();
 
@@ -69,7 +78,7 @@ ${<ReluGraph />}
     breakAfter();
 
 commentary(wt)`
-We then project the vector back down to length ${c_dimRef('C', DimStyle.C)} with another matrix-vector multiplication with bias added.
+第三步，用另一组矩阵-向量乘法加偏置，把经过激活筛选的 192 维向量重新投影压缩回原本的长度 ${c_dimRef('C', DimStyle.C)}（48 维）。
 `;
     breakAfter();
 
@@ -78,7 +87,7 @@ We then project the vector back down to length ${c_dimRef('C', DimStyle.C)} with
     breakAfter();
 
 commentary(wt)`
-Like in the self-attention + projection section, we add the result of the MLP to its input, element-wise.
+最后，和「自注意力 + 投影」的结尾如出一辙：通过**残差连接（Residual Connection）**，把 MLP 算出的思考增量逐元素加回到进入 MLP 之前的残差主干上。
 `;
     breakAfter();
 
@@ -86,7 +95,7 @@ Like in the self-attention + projection section, we add the result of the MLP to
 
     breakAfter();
 commentary(wt)`
-We can now repeat this process for all of the columns in the input.`;
+现在我们把整套 MLP 流程同步应用到输入矩阵的所有列上：`;
 
     breakAfter();
 
@@ -97,8 +106,11 @@ We can now repeat this process for all of the columns in the input.`;
     breakAfter();
 
 commentary(wt)`
-And that's the MLP completed. We now have the output of the transformer block, which is ready to be passed to the next block.
-`;
+至此，MLP 阶段圆满收官！我们也拿到了这整座 Transformer 块的最终输出，准备好把它送入下一层 Transformer 继续深造了。
+${aiCallout('GELU MLP → 现代大模型的 SwiGLU 门控与 MoE（混合专家）', <>
+    <p><strong>SwiGLU（门控前馈网络）</strong>：现代主流模型（<strong>Llama、Qwen、Gemma、DeepSeek</strong>）把这里的两层 GELU MLP 升级成了带「动态闸门」的 <strong>SwiGLU</strong>——多出一路门控分支，按内容动态决定哪些隐藏特征能通过，同等参数下聪明得多。</p>
+    <p><strong>MoE（Mixture of Experts，混合专家架构）</strong>：在 <strong>DeepSeek-V3 / Mixtral / Qwen-MoE</strong> 等超大规模模型中，工程师把一座臃肿的巨型 MLP 拆成几十甚至上百个「专科小 MLP」（比如代码专家、数学专家、诗歌专家）。每次推理时，路由器只给每个 Token 唤醒最对口的 2～8 个专家——<strong>总参数极大（知识面极广），但每次算力消耗极小！</strong></p>
+</>, 'modern')}`;
 
     let targetIdx = 3;
     let inputBlk = block.ln2.lnResid;
@@ -225,11 +237,11 @@ const ReluGraph: React.FC = () => {
 
     let tickColor = "gray";
 
-    return <div className="flex justify-center my-2">
-        <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} className="bg-slate-200 rounded">
+    return <div className="flex flex-col items-center my-2">
+        <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} className="bg-slate-100 rounded border border-slate-200">
             <line x1={xScale(-halfW)} x2={xScale(halfW)} y1={yScale(0)} y2={yScale(0)} stroke={"gray"} strokeWidth={1} />
             <line x1={xScale(0)} x2={xScale(0)} y1={yScale(-halfH + hOffset)} y2={yScale(halfH + hOffset)} stroke={"gray"} strokeWidth={1} />
-            {/* <path d={makePath(fnRelu)} stroke={"blue"} fill="none" strokeWidth={1} /> */}
+            <path d={makePath(fnRelu)} stroke={"#6366f1"} strokeDasharray="4 3" fill="none" strokeWidth={1.5} opacity={0.75} />
             <path d={makePath(fnGelu)} stroke={dimStyleColor(DimStyle.Intermediates).toHexColor()} fill="none" strokeWidth={3} />
             {vertTicks.map((a, i) => <g key={i} transform={`translate(${a.x}, ${a.y})`}>
                 <line x1={-5} x2={5} y1={0} y2={0} stroke={tickColor} strokeWidth={1} />
@@ -240,5 +252,9 @@ const ReluGraph: React.FC = () => {
                 <text x={0} y={18} fontSize={10} textAnchor="middle" fill={tickColor}>{a.label}</text>
             </g>)}
         </svg>
+        <div className="flex items-center gap-4 text-xs text-slate-600 mt-1">
+            <span className="flex items-center gap-1"><span className="inline-block w-3 h-0.5" style={{ backgroundColor: dimStyleColor(DimStyle.Intermediates).toHexColor() }} /> GELU（平滑激活）</span>
+            <span className="flex items-center gap-1"><span className="inline-block w-3 h-0.5 border-t-2 border-dashed border-indigo-500" /> ReLU（折线对比）</span>
+        </div>
     </div>;
 };

@@ -12,33 +12,7 @@ import { IProgramState } from "../Program";
 import { lerp } from "@/src/utils/math";
 import { drawDependences } from "../Interaction";
 import { drawDataFlow } from "../components/DataFlow";
-
-/*
-We're mostly on the right track here I think.
-
-Main things that could do with improvement:
-
- - Make the camera movement more robust. It should basically be on rails when moving the slider.
- - We store the camera pos at the start of a given movement, and use that as a lerp, and also
-   have a default so we can do a reversal
-
- - Have a highlight-region animation in both the text and the model, to bring attention to a specific
-   point. Probably a rectangle with a rotating border. Could also include a shaded background on the text
-
- - Scroll the text to the next region to read
-
- - Have more pronounced (& consistent) delays between: camera movement/scroll -> higlight -> action
-   - Can probably combine the camera movement and the highlight into a single action, but still have
-     a delay between the highlight and the action
-
- - Generally lean on the new display features more. Might need to add a few more (e.g. animate the dot product)
- - Also probably need to do TeX style layout for maths in the html view :( Could probably reuse the code from the
-   3d layout? Just need to get the glyphs in via css/ttf, and then maybe use canvas for positioning? Hmm should
-   be able to use divs with abs positioning.
-
- - For stopping/starting, use t + dt to figure out when it was crossed, rather than storing the lastPauseTime etc
-
-*/
+import { aiCallout } from "../components/AiNote";
 
 interface IIntroState {
 
@@ -58,10 +32,14 @@ export function walkthroughIntro(args: IWalkthroughArgs) {
 
     setInitialCamera(state, new Vec3(184.744, 0.000, -636.820), new Vec3(296.000, 16.000, 13.500));
 
-    let c0 = commentary(wt, null, 0)`Welcome to the walkthrough of the GPT large language model! Here we'll explore the model _nano-gpt_, with a mere 85,000 parameters.
+    let c0 = commentary(wt, null, 0)`欢迎来到 GPT 大语言模型（LLM, Large Language Model）的 3D 交互式原理解析！在这里，我们将近距离解剖一个迷你版的 _nano-gpt_ 模型——它虽然只有区区 85,000 个参数（Parameters），却拥有与 ChatGPT 完全同源的核心骨架。
 
-Its goal is a simple one: take a sequence of six letters: ${embed(ExampleInputOutput)}
-and sort them in alphabetical order, i.e. to "ABBBCC".`;
+它的任务非常简单直白：输入一串由 6 个字母组成的序列：${embed(ExampleInputOutput)}
+然后把它们按字母表顺序排好，也就是预测出排序后的结果 "ABBBCC"。
+${aiCallout('把 LLM 想象成一座「文字接龙流水线工厂」', <>
+    <p>别被「大语言模型」吓到！无论模型有 8.5 万参数还是上万亿参数，它的核心任务永远只有一件事：<strong>根据前面已经出现的所有内容，猜「下一个字符」是什么。</strong></p>
+    <p>就像一条高度自动化的流水线：原材料（输入的 6 个字母）从顶部送进来，经过一层层车间加工，最后在底部吐出对「下一个字母」的猜测概率！</p>
+</>, 'analogy')}`;
 
     if (c0.t > 0) {
         for (let cube of layout.cubes) {
@@ -93,12 +71,16 @@ and sort them in alphabetical order, i.e. to "ABBBCC".`;
 
     breakAfter();
 
-    let tokenStr = c_str('_token_', 0, DimStyle.Token);
-    let tokenIdxStr = c_str('_token index_', 0, DimStyle.TokenIdx);
+    let tokenStr = c_str('_Token（词元）_', 0, DimStyle.Token);
+    let tokenIdxStr = c_str('_Token Index（词元编号）_', 0, DimStyle.TokenIdx);
 
-    commentary(wt, t6)`We call each of these letters a ${tokenStr}, and the set of the model's different tokens make up its _vocabulary_:${embed(TokenVocab)}
+    commentary(wt, t6)`我们把这里的每一个字母称为一个 ${tokenStr}，模型认识的所有不同 Token 集合起来，就构成了它的 _Vocabulary（词表）_：${embed(TokenVocab)}
 
-    From this table, each token is assigned a number, its ${tokenIdxStr}. And now we can enter this sequence of numbers into the model:${embed(ExampleTokenValues)}\n`;
+    通过查这张词表，每个 Token 都会被分配一个专属整数，称为它的 ${tokenIdxStr}。现在我们就能把这串数字正式送进模型里了：${embed(ExampleTokenValues)}
+${aiCallout('Token 与 Vocabulary：给每个词发一个「学号」', <>
+    <p>计算机根本不认识字母 <code>A / B / C</code> 或汉字，它只认数字。所以第一步必须查「花名册」（<strong>Vocabulary 词表</strong>），把文字换成整数学号。</p>
+    <p>在教学模型里词表只有 3 个字母；而在真实大模型（如 GPT-2 / GPT-4 / DeepSeek）中，词表通常有 <strong>5 万～15 万个 Token</strong>（包含常见词、词根与汉字子词）。</p>
+</>, 'analogy')}`;
     breakAfter();
 
     let t7 = afterTime(null, 1.5, 0.5);
@@ -129,8 +111,15 @@ and sort them in alphabetical order, i.e. to "ABBBCC".`;
 
     breakAfter();
 
-    let c5 = commentary(wt)`In the 3d view, each green cell represents a number being processed, and each blue cell is a weight. ${embed(GreenBlueCells)}
-    Each number in the sequence first gets turned into a 48 element vector (a size chosen for this particular model). This is called an _embedding_.`;
+    let c5 = commentary(wt)`在右侧的 3D 视图中，每一个**绿色方块**代表正在流动和被计算的中间数值（Activations / 激活值），而每一个**蓝色方块**代表模型事先学好的固定权重（Weights）。你可以在下方试着上下拖动柱状图，观察颜色明暗如何反映数值正负与大小：${embed(GreenBlueCells)}
+    序列中的每一个编号首先会被转换成一个包含 48 个浮点数的向量（48 是为这个教学模型选定的维度大小），这一步叫做 _Embedding（词嵌入）_。
+${aiCallout('一眼看懂 3D 配色：绿块是「半成品」，蓝块是「机床模具」', <>
+    <ul>
+        <li><strong>绿色方块（Activations / 中间数据）</strong>：随每次输入动态变化，就像流水线上不断被加工的半成品。</li>
+        <li><strong>蓝色方块（Weights / 模型权重）</strong>：训练完成后就彻底凝固不动，就像工厂里调校好的模具与机床参数——模型「记住的所有知识」都刻在这些蓝色小格子里！</li>
+        <li><strong>黄色方块（Aggregates / 聚合统计量）</strong>：稍后会见到，相当于计算均值、最大值时顺手记下的「草稿便签」。</li>
+    </ul>
+</>, 'insight')}`;
     breakAfter(c5);
 
     {
@@ -166,7 +155,7 @@ and sort them in alphabetical order, i.e. to "ABBBCC".`;
     }
 
     breakAfter();
-    commentary(wt)`The embedding is then passed through the model, going through a series of layers, called transformers, before reaching the bottom.`;
+    commentary(wt)`接下来，这组 Embedding 向量会沿着模型自上而下奔流，依次穿过一连串被称为 _Transformer（变换器）_ 的核心处理层，最终抵达模型底部。`;
     breakAfter();
 
     {
@@ -191,15 +180,8 @@ and sort them in alphabetical order, i.e. to "ABBBCC".`;
         let t_fullFrameWalk = afterTime(null, 5.0, 0.5);
         processUpTo(state, t_fullFrameWalk, layout.ln_f.lnResid, processState);
 
-
-        // let t_endFrame = afterTime(null, 1.0, 0.5);
-        // moveCameraTo(state, t_endFrame, new Vec3(-18.3, 0, -1576), new Vec3(280.6, 9.7, 1.9));
-        // let t_endFrameWalk = afterTime(null, 2.0, 0.5);
-        // processUpTo(state, t_endFrameWalk, layout.ln_f.lnResid, processState);
-
         let t_output = afterTime(null, 1.0, 0.5);
         moveCameraTo(state, t_output, new Vec3(-58.4, 0, -1654.9), new Vec3(271.3, 6.4, 1.1));
-        // moveCameraTo(state, t_output, new Vec3(-53.9, 0, -1654.1), new Vec3(270.9, 6.2, 1.1));
         let t_outputWalk = afterTime(null, 2.0, 0.5);
         processUpTo(state, t_outputWalk, layout.logitsSoftmax, processState);
 
@@ -215,16 +197,17 @@ and sort them in alphabetical order, i.e. to "ABBBCC".`;
                 }
             }
 
-            // state.display.lines.push(arr.map(a => a.toFixed(2).padStart(4)).join(', '));
             state.display.tokenOutputColors = { color1: new Vec4(0,0,0,0), color2: Vec4.fromHexColor('#000', 1), mixes: arr };
         }
     }
 
-    commentary(wt)`So what's the output? A prediction of the next token in the sequence. So at the 6th entry, we get probabilities that the next token is
-        going to be 'A', 'B', or 'C'.`
+    commentary(wt)`那么底部输出了什么？是对「序列中下一个 Token」的概率预测！在第 6 个位置的输出栏里，我们得到了下一个字母分别是 'A'、'B' 或 'C' 的概率分布。`
 
-    commentary(wt)`In this case, the model is pretty sure it's going to be 'A'. Now, we can feed this prediction back into the top of the model, and repeat
-    the entire process.`;
+    commentary(wt)`在这个例子里，模型几乎百分之百确信排序后的第一个字母应该是 'A'。接下来，我们把预测出的 'A' 拼接回顶部输入序列的末尾，再把整个流程重复跑一遍——就能逐个吐出剩下的 'B'、'B'、'B'、'C'、'C'！
+${aiCallout('自回归生成（Autoregressive）：ChatGPT 为什么像打字机一样一个字一个字蹦？', <>
+    <p>这就是你平时看 ChatGPT / DeepSeek 逐字吐答案的真相！模型一次前向传播只预测 <strong>1 个新 Token</strong>，然后立刻把这个新 Token 塞回输入末尾，再重跑一遍猜下一个，循环往复直到吐出「结束符」。</p>
+    <p><strong>小提示：</strong>点击右上角的 <code>GPT-2 / GPT-3</code> 按钮，就能震撼地看到这同一个骨架放大到 1750 亿参数时的「摩天大楼」体量！</p>
+</>, 'insight')}`;
 
     breakAfter();
 }
@@ -393,10 +376,10 @@ const TokenVocab: React.FC = () => {
         <table className={s.table}>
             <tbody>
                 <tr className={s.tokString} style={{ color: dimStyleColor(DimStyle.Token).toHexColor() }}>
-                    <th>token</th><td>A</td><td>B</td><td>C</td>
+                    <th>Token（词元）</th><td>A</td><td>B</td><td>C</td>
                 </tr>
                 <tr className={s.tokIndex} style={{ color: dimStyleColor(DimStyle.TokenIdx).toHexColor() }}>
-                    <th>index</th><td>0</td><td>1</td><td>2</td>
+                    <th>Index（编号）</th><td>0</td><td>1</td><td>2</td>
                 </tr>
             </tbody>
         </table>
@@ -416,12 +399,12 @@ const GreenBlueCells: React.FC = () => {
             <div className={s.cellInfoCol}>
                 <Cell nums={greenNums} color={greenColor} mul={0.5} />
                 <Graph nums={greenNums} color={greenColor} setNums={setGreenNums} />
-                <div className={s.cellInfoText}>being processed</div>
+                <div className={s.cellInfoText}>绿色：处理中的数据</div>
             </div>
             <div className={s.cellInfoCol}>
                 <Cell nums={blueNums} color={blueColor} mul={1} />
                 <Graph nums={blueNums} color={blueColor} setNums={setBlueNums} />
-                <div className={s.cellInfoText}>weights</div>
+                <div className={s.cellInfoText}>蓝色：固定权重 Weights</div>
             </div>
         </div>
     </div>

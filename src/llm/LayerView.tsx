@@ -20,6 +20,7 @@ import { WelcomePopup } from './WelcomePopup';
 import { KeyboardManagerContext, KeyboardOrder, useGlobalKeyboard } from '@/src/utils/keyboard';
 import { Resizer } from '../utils/Resizer';
 import { ModelSelectorToolbar } from './components/ModelSelectorToolbar';
+import { HoverBlockHud } from './components/HoverBlockHud';
 
 async function fetchTensorData(url: string): Promise<ITensorSet> {
     let resp = await fetch(url);
@@ -198,21 +199,16 @@ export function LayerView() {
             ref={setCanvasEl}
         />
         {canvasRender && !canvasRender.progState.render && <div className='absolute flex flex-col items-center w-full h-full justify-center'>
-            <div className='text-2xl'>This application requires a WebGL2 capable browser.</div>
-            <div className='text-lg mt-2'>Please try the latest version of Chrome or Firefox.</div>
+            <div className='text-2xl'>本应用需要支持 WebGL2 的浏览器。</div>
+            <div className='text-lg mt-2'>请尝试使用最新版本的 Chrome、Edge 或 Firefox 浏览器。</div>
         </div>}
-        {/* <div className={s.cursorFollow} style={{ top: pointPos.y, left: pointPos.x }} /> */}
         {canvasRender && <ProgramStateContext.Provider value={canvasRender.progState}>
             <CanvasEventSurface>
                 {/* <MovementControls /> */}
             </CanvasEventSurface>
-            {/* <WelcomePopup /> */}
-            {/* <div className="absolute bottom-0 right-0 m-5 bg-white rounded border">
-                <button className='hover:bg-blue-400' onClick={handleCopyCamera}>
-                    Copy Camera
-                </button>
-            </div> */}
+            <WelcomePopup />
             <ModelSelectorToolbar />
+            <HoverBlockHud />
         </ProgramStateContext.Provider>}
     </div>;
 

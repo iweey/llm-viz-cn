@@ -14,6 +14,7 @@ import { processUpTo, startProcessBefore } from "./Walkthrough00_Intro";
 import { embedInline } from "./Walkthrough01_Prelim";
 import { Colors, commentary, DimStyle, dimStyleColor, IWalkthroughArgs, moveCameraTo, setInitialCamera } from "./WalkthroughTools";
 import { BlockText } from '../components/CommentaryHelpers';
+import { aiCallout } from '../components/AiNote';
 import clsx from 'clsx';
 
 export function walkthrough04_SelfAttention(args: IWalkthroughArgs) {
@@ -31,11 +32,13 @@ export function walkthrough04_SelfAttention(args: IWalkthroughArgs) {
     wt.dimHighlightBlocks = [layout.residual0, block0.ln1.lnResid, ...head2.cubes];
 
     commentary(wt, null, 0)`
-The self-attention layer is perhaps the heart of the Transformer and of GPT. It's the phase where the
-columns in our input embedding matrix "talk" to each other. Up until now, and in all other phases,
-the columns can be regarded independently.
+**Self-Attention（自注意力层）**堪称整个 Transformer 与 GPT 的心脏。它是整座模型中**唯一让不同位置的列向量彼此「对话交流」**的阶段！到目前为止以及之后的所有其他阶段，每一列（每个 Token）都是各自独立计算的。
 
-The self-attention layer is made up of several heads, and we'll focus on one of them for now.`;
+自注意力层由多个并行的 **Head（注意力头）** 组成，我们先聚焦到其中一个头来彻底看透它。
+${aiCallout('把 Multi-Head Self-Attention 想象成「圆桌会议里的多支专家小组」', <>
+    <p>前面的 Embedding 和 LayerNorm 就像每位与会者在座位上各自整理资料；而 <strong>Self-Attention</strong> 则是大家抬起头来互相沟通的「圆桌讨论大厅」——比如看到「它」，必须回头找前面提到的「小猫」才能理解它在指代谁。</p>
+    <p>为什么要分<strong>多个头（Multi-Head，本模型 3 个头，GPT-3 有 96 个头）</strong>？就像派出一支多视角专家团：1 号头专门盯「语法主谓关系」，2 号头专门盯「代词指代谁」，3 号头专门数「前面出现过几个 A/B/C」——各司其职、并行观察！</p>
+</>, 'analogy')}`;
     breakAfter();
     let t_moveCamera = afterTime(null, 1.0);
     let t_highlightHeads = afterTime(null, 2.0);
@@ -44,18 +47,15 @@ The self-attention layer is made up of several heads, and we'll focus on one of 
 
     breakAfter();
     commentary(wt)`
-The first step is to produce three vectors for each of the ${c_dimRef('T', DimStyle.T)} columns from the ${c_blockRef('normalized input embedding matrix', block0.ln1.lnResid)}.
-These vectors are the Q, K, and V vectors:
+第一步，我们要从 ${c_blockRef('归一化输入嵌入矩阵 Normalized Input Embedding', block0.ln1.lnResid)} 的每一列（共 ${c_dimRef('T', DimStyle.T)} 列）出发，分别生成三个新向量——大名鼎鼎的 **Q、K、V 向量**：
 
-${embedInline(<ul>
-    <li>Q: <BlockText blk={head2.qBlock}>Query vector</BlockText></li>
-    <li>K: <BlockText blk={head2.kBlock}>Key vector</BlockText></li>
-    <li>V: <BlockText blk={head2.vBlock}>Value vector</BlockText></li>
+${embedInline(<ul className='list-disc ml-5 my-2 space-y-1'>
+    <li><strong>Q</strong>：<BlockText blk={head2.qBlock}>Query（查询向量）</BlockText> ——「我现在想找什么线索？」</li>
+    <li><strong>K</strong>：<BlockText blk={head2.kBlock}>Key（键向量）</BlockText> ——「我身上挂着什么信息标签？」</li>
+    <li><strong>V</strong>：<BlockText blk={head2.vBlock}>Value（值向量）</BlockText> ——「一旦被选中，我能贡献什么干货？」</li>
 </ul>)}
 
-To produce one of these vectors, we perform a matrix-vector multiplication with a bias added. Each
-output cell is some linear combination of the input vector. E.g. for the ${c_blockRef('Q vectors', head2.qBlock)}, this is done with a dot product between
-a row of the ${c_blockRef('Q-weight matrix', head2.qWeightBlock)} and a column of the ${c_blockRef('input matrix', block0.ln1.lnResid)}.`;
+生成这三个向量的方法是标准的「矩阵-向量乘法 + 加偏置（Bias）」，也就是让输出的每个元素成为输入向量的某种线性组合。例如计算 ${c_blockRef('Q 向量', head2.qBlock)} 时，就是把 ${c_blockRef('Q 权重矩阵', head2.qWeightBlock)} 的一行，与 ${c_blockRef('输入矩阵', block0.ln1.lnResid)} 的一列做**点积（Dot Product）**。`;
     breakAfter();
 
     let t_focusQCol = afterTime(null, 1.0);
@@ -63,9 +63,7 @@ a row of the ${c_blockRef('Q-weight matrix', head2.qWeightBlock)} and a column o
 
     breakAfter();
     commentary(wt)`
-The dot product operation, which we'll see a lot of, is quite simple: We pair each element from
-the first vector with the corresponding element from the second vector, multiply the pairs together
-and then add the results up.`;
+**点积（Dot Product）**将在整座神经网络里反复出现，其实规则非常简单：把第一个向量和第二个向量里「位置一一对应」的元素两两配对相乘，最后把所有乘积全部加总成一个数。`;
     breakAfter();
 
     let t_moveDotCells = afterTime(null, 2.0, 0.5);
@@ -79,11 +77,9 @@ and then add the results up.`;
     breakAfter();
     commentary(wt)`
 
-This is a general and simple way of ensuring each output element can be influenced by all the
-elements in the input vector (where that influence is determined by the weights). Hence its frequent
-appearance in neural networks.
+点积之所以在神经网络中无处不在，是因为它用最简洁的运算保证了：**每一个输出单元，都可以同时受输入向量里所有 48 个特征的综合影响**（具体谁的话语权大，由训练好的蓝色权重决定）。
 
-We repeat this operation for each output cell in the Q, K, V vectors:`;
+现在我们对 Q、K、V 里的每一个输出单元重复这套点积 + 加偏置流程：`;
     breakAfter();
 
     let t_revertFocusCol = afterTime(null, 0.25, 0.5);
@@ -92,98 +88,96 @@ We repeat this operation for each output cell in the Q, K, V vectors:`;
 
     breakAfter();
     commentary(wt)`
-What do we do with our Q (query), K (key), and V (value) vectors? The naming
-gives us a hint: "key" and "value" are reminiscent of a dictionary in software, with keys mapping to
-values. Then "query" is what we use to look up the value.
+拿到 Q（Query）、K（Key）、V（Value）三组向量后，接下来怎么用？它们的名字其实已经剧透了答案：在软件编程里，「Key（键）」和「Value（值）」就像一本字典（Dictionary / Hash Map），而「Query（查询）」就是你手里拿着去查字典的关键词。
 
-${embedInline(<div className='ml-4'>
-    <div className='mt-1 text-center italic'>Software analogy</div>
-    <div className='text-sm mt-1 mb-1 text-gray-600'>Lookup table:</div>
-    <div className='font-mono'>{'table = { "key0": "value0", "key1": "value1", ... }'}</div>
-    <div className='text-sm mt-1 mb-1 text-gray-600'>Query Process:</div>
-    <div className='font-mono'>{'table["key1"] => "value1"'}</div>
+${embedInline(<div className='ml-4 my-2 p-2.5 bg-slate-100 rounded-md border border-slate-200'>
+    <div className='text-center font-semibold text-slate-700'>软件编程中的「精确查字典」</div>
+    <div className='text-xs mt-1.5 mb-1 text-slate-500'>键值表（Lookup Table）：</div>
+    <div className='font-mono text-xs'>{'table = { "key0": "value0", "key1": "value1", ... }'}</div>
+    <div className='text-xs mt-1.5 mb-1 text-slate-500'>硬匹配查询（只命中唯一一条）：</div>
+    <div className='font-mono text-xs'>{'table["key1"] => "value1"'}</div>
 </div>)}
 
-In the case of self-attention, instead of returning a single entry, we return some weighted
-combination of the entries. To find that weighting, we take a dot product between a Q vector and each
-of the K vectors. We normalize that weighting, before finally using it to multiply with the
-corresponding V vector, and then adding them all up.
+而在 **Self-Attention（自注意力）** 里，我们做的是一种更聪明的**「软检索（Soft Lookup）」**：不再死板地只返回某一条，而是按相关度高低，把所有条目的 Value **加权混合**返回！具体做法是：拿当前词的 Q 向量，分别和每个历史词的 K 向量做点积打分；将分数归一化成权重后，去乘以对应的 V 向量，最后全部相加。
 
 ${embedInline((() => {
     let keyCol = dimStyleColor(DimStyle.Intermediates);
     let valCol = dimStyleColor(DimStyle.A);
     let qCol = dimStyleColor(DimStyle.Aggregates);
 
-    return <div className='ml-4'>
-        <div className='mt-1 text-center italic'>Self Attention</div>
-        <div className='text-sm mt-2 mb-1 text-gray-600'>Lookup table:</div>
-        <div className='font-mono flex items-center'>K:
+    return <div className='ml-4 my-2 p-2.5 bg-slate-100 rounded-md border border-slate-200'>
+        <div className='text-center font-semibold text-slate-700'>自注意力中的「软加权检索」</div>
+        <div className='text-xs mt-2 mb-1 text-slate-500'>历史资料库（胸牌 K 与 干货 V）：</div>
+        <div className='font-mono text-xs flex items-center'>K:
             <div className='mx-2 my-1'>{makeTextVector(keyCol)}</div>
             <div className='mx-2 my-1'>{makeTextVector(keyCol)}</div>
             <div className='mx-2 my-1'>{makeTextVector(keyCol)}</div>
         </div>
-        <div className='font-mono flex items-center'>V:
+        <div className='font-mono text-xs flex items-center'>V:
             <div className='mx-2 my-1'>{makeTextVector(valCol)}</div>
             <div className='mx-2 my-1'>{makeTextVector(valCol)}</div>
             <div className='mx-2 my-1'>{makeTextVector(valCol)}</div>
         </div>
-        <div className='text-sm mt-2 mb-1 text-gray-600'>Query Process:</div>
-        <div className='font-mono flex items-center'>
+        <div className='text-xs mt-2 mb-1 text-slate-500'>当前词举手提问（Q）并逐一配对打分：</div>
+        <div className='font-mono text-xs flex items-center'>
             <div className='flex items-center'>Q: <div className='mx-2 my-1'>{makeTextVector(qCol)}</div></div>
         </div>
-        <div className='font-mono flex items-center -ml-2 mt-2'>
-            <div className='flex items-center mx-2'>w0 = <div className='m-1'>{makeTextVector(qCol)}</div>.<div className='m-1'>{makeTextVector(keyCol)}</div></div>
-            <div className='flex items-center mx-2'>w1 = <div className='m-1'>{makeTextVector(qCol)}</div>.<div className='m-1'>{makeTextVector(keyCol)}</div></div>
-            <div className='flex items-center mx-2'>w2 = <div className='m-1'>{makeTextVector(qCol)}</div>.<div className='m-1'>{makeTextVector(keyCol)}</div></div>
+        <div className='font-mono text-xs flex items-center -ml-2 mt-2 flex-wrap'>
+            <div className='flex items-center mx-2'>w0 = <div className='m-1'>{makeTextVector(qCol)}</div>·<div className='m-1'>{makeTextVector(keyCol)}</div></div>
+            <div className='flex items-center mx-2'>w1 = <div className='m-1'>{makeTextVector(qCol)}</div>·<div className='m-1'>{makeTextVector(keyCol)}</div></div>
+            <div className='flex items-center mx-2'>w2 = <div className='m-1'>{makeTextVector(qCol)}</div>·<div className='m-1'>{makeTextVector(keyCol)}</div></div>
         </div>
-        <div className='font-mono flex items-center my-2'>
-            [w0n, w1n, w2n] =&nbsp;<span className='italic'>normalization</span>([w0, w1, w2])
+        <div className='font-mono text-xs flex items-center my-2'>
+            [w0n, w1n, w2n] =&nbsp;<span className='font-semibold'>Softmax 归一化</span>([w0, w1, w2])
         </div>
-        <div className='font-mono flex items-center'>
-            result =
-            w0n * <div className='ml-2 mr-2 my-1'>{makeTextVector(valCol)}</div>&nbsp;+&nbsp;
-            w1n * <div className='ml-2 mr-2 my-1'>{makeTextVector(valCol)}</div>&nbsp;+&nbsp;
-            w2n * <div className='ml-2 mr-2 my-1'>{makeTextVector(valCol)}</div>
+        <div className='font-mono text-xs flex items-center flex-wrap'>
+            输出 =
+            w0n × <div className='ml-1.5 mr-1.5 my-1'>{makeTextVector(valCol)}</div>+&nbsp;
+            w1n × <div className='ml-1.5 mr-1.5 my-1'>{makeTextVector(valCol)}</div>+&nbsp;
+            w2n × <div className='ml-1.5 mr-1.5 my-1'>{makeTextVector(valCol)}</div>
         </div>
 
     </div>;
 })())}
+${aiCallout('三句话永久记住 Q / K / V（图书馆检索比喻）', <>
+    <p>把你自己想象成正在图书馆写论文的读者（当前 Token）：</p>
+    <ul>
+        <li><strong>Query (Q)</strong> = 你心里带着的<strong>「检索问题」</strong>（比如：我想找关于人工智能历史的资料）；</li>
+        <li><strong>Key (K)</strong> = 书架上每本书书脊上的<strong>「标题与标签」</strong>；</li>
+        <li><strong>Value (V)</strong> = 打开书后里面真正的<strong>「正文内容」</strong>。</li>
+    </ul>
+    <p>你先拿问题 <code>Q</code> 扫描每本书的标签 <code>K</code>（做点积），发现第 1 本书 80% 相关、第 2 本 20% 相关，于是你把第 1 本的内容 <code>V</code> 抄 80%、第 2 本的 <code>V</code> 抄 20%，融合进自己的新笔记里！</p>
+</>, 'analogy')}
 
-For a more concrete example, let's look at the 6th column (${c_dimRef('t = 5', DimStyle.T)}), from which
-we will query from:`;
+让我们来看一个具体例子：聚焦到第 6 列（${c_dimRef('t = 5', DimStyle.T)}），看看它如何发起查询：`;
     breakAfter();
 
     let t_focusQKVCols = afterTime(null, 1.0);
 
     breakAfter();
-// It would like to find relevant information from other columns and extract their values. The other
-// columns each have a K (key) vector, which represents the information that that column has, and our
-// Q (query) vector is what information is relevant to us.
     commentary(wt)`
-The {K, V} entries of our lookup are the 6 columns in the past, and the Q value is the current time.
+此时，可供检索的 {K, V} 资料库是「包含自己在内的过去 6 列」，而发起提问的 Q 来自当前时刻（t = 5）。
 
-We first calculate the dot product between the ${c_blockRef('Q vector', head2.qBlock)} of the current column (${c_dimRef('t = 5', DimStyle.T)}) and the ${c_blockRef('K vectors', head2.kBlock)}
-of each of the those previous columns. These are then stored in the corresponding row (${c_dimRef('t = 5', DimStyle.T)})
-of the ${c_blockRef('attention matrix', head2.attnMtx)}.`;
+我们先计算当前列（${c_dimRef('t = 5', DimStyle.T)}）的 ${c_blockRef('Q 向量', head2.qBlock)} 与前面每一列的 ${c_blockRef('K 向量', head2.kBlock)} 之间的点积，把这些相似度得分依次填入 ${c_blockRef('Attention Matrix（注意力矩阵）', head2.attnMtx)} 的对应行（${c_dimRef('t = 5', DimStyle.T)}）中。`;
     breakAfter();
 
     let t_processAttnRow = afterTime(null, 3.0);
 
     breakAfter();
     commentary(wt)`
-These dot products are a way of measuring the similarity between the two vectors. If they're very
-similar, the dot product will be large. If they're very different, the dot product will be small or
-negative.
+点积天然衡量了两个向量的方向相似度：两个向量越契合，点积越大；越不相关或方向相反，点积就越小甚至为负。
 
-The idea of only using the query against past keys makes this _causal_ self-attention. That is,
-tokens can't "see into the future".
+注意这里只允许拿当前 Q 去匹配「过去和当前」的 K——这就是所谓的 _Causal（因果）自注意力_：处于前面的词**绝对不能「剧透」偷看未来还没生成的词**。
 
-Another element is that after we take the dot product, we divide by sqrt(${c_dimRef('A', DimStyle.A)}), where
-${c_dimRef('A', DimStyle.A)} is the length of the Q/K/V vectors. This scaling is done to prevent large values from
-dominating the normalization (softmax) in the next step.
+还有一个关键细节：算出点积后，我们会把结果除以 √${c_dimRef('A', DimStyle.A)}（其中 ${c_dimRef('A', DimStyle.A)} 是单个头内 Q/K/V 向量的长度，这里是 16，所以除以 4）。这种缩放（Scaled Dot-Product）能避免大数值把下一步的 Softmax 归一化直接推向极端。
 
-We'll mostly skip over the softmax operation (described later); suffice it to say, each row is normalized to sum
-to 1.`;
+关于 Softmax 的详细数学我们稍后专章剖析；眼下你只需记住：它把这一行的原始打分转化成了**总和恰好等于 1.0 的注意力百分比**。
+${aiCallout('为什么要除以 √A？以及为什么注意力矩阵是个「下三角形」？', <>
+    <ul>
+        <li><strong>除以 √A（给高烧分数降温）</strong>：如果向量维度 <code>A</code> 很大（比如 GPT-3 的 128 维），点积求和后方差会膨胀 <code>A</code> 倍，数值动辄几十上百。送进 Softmax 指数计算后，最大项直接飙成 <code>0.99999</code>、其余全变 <code>0</code>，梯度彻底「冻死」无法学习！除以 <code>√A</code> 正好把方差拉回 1，保持温和可训练。</li>
+        <li><strong>下三角 Causal Mask（考场防作弊挡板）</strong>：模型训练时是一次把整句话喂进去并行算的。如果第 3 个词能偷看到第 4 个词，预测下一个词就变成了「照抄答案」！把右上角未来位置的打分设为 <code>-∞</code>，经过 Softmax 后权重严格变 <code>0</code>，强制每个词只能回顾历史。</li>
+    </ul>
+</>, 'insight')}`;
     breakAfter();
 
     let t_processAttnSmAggRow = afterTime(null, 1.0);
@@ -191,9 +185,7 @@ to 1.`;
 
     breakAfter();
     commentary(wt)`
-Finally, we can produce the output vector for our column (${c_dimRef('t = 5', DimStyle.T)}). We look at the (${c_dimRef('t = 5', DimStyle.T)}) row of the
-${c_blockRef('normalized self-attention matrix', head2.attnMtxSm)} and for each element, multiply the corresponding ${c_blockRef('V vector', head2.vBlock)} of the
-other columns element-wise.`;
+最后一步，生成当前列（${c_dimRef('t = 5', DimStyle.T)}）的注意力输出向量！我们取出 ${c_blockRef('归一化注意力矩阵 Attention Softmax', head2.attnMtxSm)} 的第 ${c_dimRef('t = 5', DimStyle.T)} 行，把里面的每一个注意力权重，分别乘以对应历史列的 ${c_blockRef('V 向量', head2.vBlock)}。`;
     breakAfter();
 
     let t_zoomVOutput = afterTime(null, 0.4, 0.5);
@@ -207,10 +199,9 @@ other columns element-wise.`;
 
     breakAfter();
     commentary(wt)`
-Then we can add these up to produce the output vector. Thus, the output vector will be dominated by
-V vectors from columns that have high scores.
+接着把这些按权重缩放过的 V 向量全部加总到一起，就诞生了本列的输出向量！显然，注意力得分越高的历史列，它的 V 向量干货在最终结果里占比就越大。
 
-Now we know the process, let's run it for all the columns.`;
+看懂了第 6 列，现在让我们一口气为所有列跑完整个注意力头：`;
 
     breakAfter();
 
@@ -220,11 +211,11 @@ Now we know the process, let's run it for all the columns.`;
 
     breakAfter();
     commentary(wt)`
-And that's the process for a head of the self-attention layer. So the main goal of self-attention is
-that each column wants to find relevant information from other columns and extract their values, and
-does so by comparing its _query_ vector to the _keys_ of those other columns. With the added restriction
-that it can only look in the past.
-`;
+这就是单个自注意力头（Attention Head）的完整生命周期！总结起来，Self-Attention 的核心使命就是：**让每个位置的 Token 拿着自己的 Query（问题）去扫描历史 Token 的 Key（标签），按契合度把最有用的 Value（信息）吸纳进来**——同时严格遵守「只看过去、不偷看未来」的因果铁律。
+${aiCallout('KV Cache 与 GQA/MLA：现代大模型推理提速百倍的秘密', <>
+    <p><strong>KV Cache（键值缓存）</strong>：仔细看上面的下三角因果规则——因为前面的词永远看不到后面的词，所以<strong>已经生成过的历史 Token 的 K 和 V 向量永远不会再变！</strong>推理每吐一个新字时，只需把旧字的 K、V 缓存在显存里直接复用，只需算新字自己的 Q/K/V，直接省掉 99% 的重复计算！</p>
+    <p><strong>GQA &amp; MLA（省显存神器）</strong>：当上下文长达 10 万字时，KV Cache 会把显存撑爆。现代大模型（如 <strong>Llama 3、Qwen 2.5/3</strong>）采用 <strong>GQA（分组查询注意力）</strong> 让多个 Q 头共用一组 K/V；<strong>DeepSeek</strong> 更进一步发明了 <strong>MLA（多头潜在注意力）</strong>，先把 K/V 压缩成极小的低秩潜向量再缓存，显存直降 90% 以上！</p>
+</>, 'modern')}`;
 
 // Running this process for all the columns produces our self-attention matrix, which is a square
 // matrix, T x T, and due to the causal nature of the process, is a lower triangular matrix.

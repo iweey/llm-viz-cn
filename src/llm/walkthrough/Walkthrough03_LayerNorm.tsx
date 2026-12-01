@@ -8,6 +8,7 @@ import { Dim, Vec3 } from "@/src/utils/vector";
 import { Phase } from "./Walkthrough";
 import { processUpTo, startProcessBefore } from "./Walkthrough00_Intro";
 import { commentary, DimStyle, IWalkthroughArgs, moveCameraTo, setInitialCamera } from "./WalkthroughTools";
+import { aiCallout } from "../components/AiNote";
 
 export function walkthrough03_LayerNorm(args: IWalkthroughArgs) {
     let { walkthrough: wt, layout, state, tools: { afterTime, c_str, c_blockRef, c_dimRef, breakAfter, cleanup } } = args;
@@ -24,10 +25,9 @@ export function walkthrough03_LayerNorm(args: IWalkthroughArgs) {
 
     commentary(wt, null, 0)`
 
-The  ${c_blockRef('_input embedding_', state.layout.residual0)} matrix from the previous section is the input to our first Transformer block.
+上一节得到的 ${c_blockRef('_Input Embedding（输入嵌入）_', state.layout.residual0)} 矩阵，现在正式进入我们的第一个 Transformer 模块。
 
-The first step in the Transformer block is to apply _layer normalization_ to this matrix. This is an
-operation that normalizes the values in each column of the matrix separately.`;
+进入 Transformer 模块的第一步，是对这个矩阵执行 _Layer Normalization（层归一化，简称 LayerNorm）_。这个操作会对矩阵中的**每一列独立进行标准化**（列与列之间互不干扰）。`;
     breakAfter();
 
     let t_moveCamera = afterTime(null, 1.0);
@@ -37,10 +37,13 @@ operation that normalizes the values in each column of the matrix separately.`;
 
     breakAfter();
     commentary(wt)`
-Normalization is an important step in the training of deep neural networks, and it helps improve the
-stability of the model during training.
+归一化（Normalization）是深度神经网络训练中极其关键的一步，它能大幅提升深层模型训练时的数值稳定性。
 
-We can regard each column separately, so let's focus on the 4th column (${c_dimRef('t = 3', DimStyle.T)}) for now.`;
+因为每一列的处理方式完全独立，我们先聚焦到第 4 列（${c_dimRef('t = 3', DimStyle.T)}）来仔细观察。
+${aiCallout('把 LayerNorm 想象成「录音棚的自动音量平衡器」', <>
+    <p>深度大模型有几十甚至上百层，数值每穿过一层矩阵乘法，就可能像滚雪球一样越变越大（飙到几万导致溢出），或者越变越小（萎缩到接近 0 导致信号消失）。</p>
+    <p><strong>LayerNorm</strong> 就像每个车间门口的<strong>自动音量平衡器</strong>：不管上一层送进来的 48 个特征值有多失衡，先统一拉平到「平均音量 0、动态范围 1」的标准线，确保下游每一层都在最舒适的数值区间里干活！</p>
+</>, 'analogy')}`;
 
     breakAfter();
     let t_focusColumn = afterTime(null, 0.5);
@@ -49,8 +52,7 @@ We can regard each column separately, so let's focus on the 4th column (${c_dimR
     // sigma ascii: \u03c3
     breakAfter();
     commentary(wt)`
-The goal is to make the average value in the column equal to 0 and the standard deviation equal to 1. To do this,
-we find both of these quantities (${c_blockRef('mean (\u03bc)', ln.lnAgg1)} & ${c_blockRef('std dev (\u03c3)', ln.lnAgg2)}) for the column and then subtract the average and divide by the standard deviation.`;
+标准化的目标，是让这一列 48 个数字的**均值变为 0、标准差变为 1**。做法非常直接：先算出这一列的两个统计量——${c_blockRef('均值 Mean (μ)', ln.lnAgg1)} 与 ${c_blockRef('标准差 Std Dev (σ)', ln.lnAgg2)}，然后把列里每个数都「减去均值，再除以标准差」。`;
 
     breakAfter();
 
@@ -61,13 +63,16 @@ we find both of these quantities (${c_blockRef('mean (\u03bc)', ln.lnAgg1)} & ${
 
     breakAfter();
     commentary(wt)`
-The notation we use here is E[x] for the average and Var[x] for the variance (of the column of length ${c_dimRef('C', DimStyle.C)}). The
-variance is simply the standard deviation squared. The epsilon term (ε = ${<>1&times;10<sup>-5</sup></>}) is there to prevent division by zero.
+在右侧 3D 弹窗公式中，我们用 E[x] 表示这一列（长度为 ${c_dimRef('C', DimStyle.C)}）的均值，用 Var[x] 表示方差（方差就是标准差的平方）。公式里加上的极小值 ε（ε = ${<>1&times;10<sup>-5</sup></>}）是为了防止分母恰好等于 0 而发生除零崩溃。
 
-We compute and store these values in our aggregation layer since we're applying them to all values in the column.
+因为均值和标准差要反复给整列 48 个元素共用，所以我们先把它们存进黄色的聚合统计块（Aggregation Layer）里复用，避免重复计算。
 
-Finally, once we have the normalized values, we multiply each element in the column by a learned
-${c_blockRef('weight (\u03b3)', ln.lnSigma)} and then add a ${c_blockRef('bias (β)', ln.lnMu)} value, resulting in our ${c_blockRef('normalized values', ln.lnResid)}.`;
+最后，拿到标准化的数值后，我们再把列里的每个元素乘以一个训练学出来的 ${c_blockRef('缩放权重 Weight (γ)', ln.lnSigma)}，再加上一个 ${c_blockRef('平移偏置 Bias (β)', ln.lnMu)}，就得到了最终的 ${c_blockRef('归一化结果 Normalized Values', ln.lnResid)}。
+${aiCallout('为什么标准化完，又要乘 γ、加 β？这不是多此一举吗？', <>
+    <p>完全不是！如果强行把每一层都锁死在「均值 0、方差 1」，可能会抹杀掉模型真正想表达的强弱差异。加上可学习的 <code>γ（缩放旋钮）</code> 和 <code>β（平移旋钮）</code>，相当于告诉模型：</p>
+    <p><strong>「我先把你的音量归零校稳；如果训练发现某个特征通道确实需要放大 3 倍才好用，你可以自己拧 γ 旋钮调回来！」</strong>既稳住了训练，又保留了表达自由度。</p>
+    <p><strong>Pre-Norm 细节：</strong>注意 GPT-2 把 LayerNorm 放在 Attention/MLP <em>之前</em>（Pre-Norm），就像先系安全带再踩油门，能让上百层的超深网络稳定收敛。</p>
+</>, 'insight')}`;
 
     breakAfter();
 
@@ -77,9 +82,11 @@ ${c_blockRef('weight (\u03b3)', ln.lnSigma)} and then add a ${c_blockRef('bias (
 
     breakAfter();
     commentary(wt)`
-We run this normalization operation on each column of the ${c_blockRef('input embedding matrix', layout.residual0)}, and the result is
-the ${c_blockRef('normalized input embedding', ln.lnResid)}, which is ready to be passed into the Self-Attention layer.
-`;
+对 ${c_blockRef('输入嵌入矩阵 Input Embedding', layout.residual0)} 的每一列都执行一遍同样的归一化，我们就得到了整齐稳定的 ${c_blockRef('归一化输入嵌入 Normalized Input Embedding', ln.lnResid)}，可以放心送入下一站——自注意力（Self-Attention）层了！
+${aiCallout('LayerNorm → 现代大模型的 RMSNorm（均方根归一化）', <>
+    <p>现代开源与闭源大模型（如 <strong>Llama、Qwen、DeepSeek、Mistral</strong>）几乎全部将 LayerNorm 替换为了更简洁的 <strong>RMSNorm</strong>。</p>
+    <p>区别只有一点：RMSNorm <strong>省去了「算均值、减均值」</strong>，只按均方根（Root Mean Square）做缩放！研究证明减均值对大模型效果几乎没有影响，省掉后却能显著减少显存读写、让推理速度明显提速。</p>
+</>, 'modern')}`;
 
     breakAfter();
     let t_cleanupSplits = afterTime(null, 0.5);

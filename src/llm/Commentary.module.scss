@@ -75,9 +75,19 @@
     padding: 0 20px;
     position: relative;
     flex: 1;
+    line-height: 1.75;
+    text-align: left;
 
     p {
-        margin: 10px 0;
+        margin: 12px 0;
+    }
+
+    i {
+        font-style: normal;
+        font-weight: 600;
+        color: #1e293b;
+        border-bottom: 1.5px dotted rgba(79, 70, 229, 0.45);
+        padding-bottom: 1px;
     }
 }
 
@@ -85,15 +95,60 @@
     flex: 0 0 auto;
     display: flex;
     flex-direction: row;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
     justify-content: space-between;
     align-items: center;
+    gap: 6px;
 }
 
 .chapterTitle {
-    flex: 1 0 auto;
-    font-size: 1.1rem;
+    flex: 1 1 auto;
+    font-size: 1.02rem;
+    font-weight: 600;
     text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.aiToggleBar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 8px 6px;
+    font-size: 0.78rem;
+    color: #475569;
+    gap: 8px;
+}
+
+.aiToggleBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 9999px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    border: 1px solid #c7d2fe;
+    background: #eef2ff;
+    color: #4338ca;
+    cursor: pointer;
+    transition: all 0.15s ease;
+
+    &:hover {
+        background: #e0e7ff;
+    }
+}
+
+.aiToggleBtnOff {
+    border-color: #cbd5e1;
+    background: #f1f5f9;
+    color: #64748b;
+
+    &:hover {
+        background: #e2e8f0;
+    }
 }
 
 .controls {
@@ -105,16 +160,16 @@
 }
 
 .btn {
-    font-size: 1.0em;
+    font-size: 0.95em;
     border: 1px solid rgba(black, 0.3);
     border-radius: 4px;
     padding: 0 8px;
-    height: 30px;
+    height: 32px;
 }
 
 .prevNextBtn {
     flex: 0 1 auto;
-    width: 60px;
+    width: 48px;
 }
 
 .commentaryBreak {
